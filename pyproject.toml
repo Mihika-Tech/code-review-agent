@@ -1,0 +1,17 @@
+[project]
+name = "code-review-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Mihika Dakappagari", email = "mihikashrinivas@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+code-review-agent = "code_review_agent:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
