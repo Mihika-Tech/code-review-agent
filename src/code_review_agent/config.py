@@ -8,6 +8,5 @@ class Settings(BaseSettings):
 
     llm_api_key: SecretStr
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash"
 
-    
