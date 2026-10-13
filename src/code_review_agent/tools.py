@@ -1,5 +1,7 @@
 from pathlib import Path
 
+MAX_FILE_CHARS = 20_000
+
 def read_file(repo_root: Path, path: str) -> str:
     """Return the contents of a file inside the repository.
 
@@ -19,4 +21,7 @@ def read_file(repo_root: Path, path: str) -> str:
     if not target.is_file():
         return f"Error: '{path}' does not exist or is not a file."
 
-    return target.read_text(encoding="utf-8", errors="replace")
+    text = target.read_text(encoding="utf-8", errors="replace")
+    if len(text) > MAX_FILE_CHARS:
+        text = text[:MAX_FILE_CHARS] + "\n\n[File truncated: only the first 20,000 characters are shown.]"
+    return text
