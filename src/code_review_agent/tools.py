@@ -25,3 +25,44 @@ def read_file(repo_root: Path, path: str) -> str:
     if len(text) > MAX_FILE_CHARS:
         text = text[:MAX_FILE_CHARS] + "\n\n[File truncated: only the first 20,000 characters are shown.]"
     return text
+
+SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules"}
+MAX_GREP_MATCHES = 50
+
+def grep_repo(repo_root: Path, pattern: str) -> str:
+    """
+    Search every text file in the repository for a piece of text.
+    Returns matching lines formatted as 'path:line_number: line'.
+    """
+
+    if not pattern.strip():
+        return "Error: search pattern cannot be empty."
+
+    root = repo_root.resolve()
+    matches: list[str] = []
+
+    for file in sorted(root.rglob("*")):
+        if not file.is_file():
+            continue
+
+        relative = file.relative_to(root)
+        if any(part in SKIP_DIRS for part in relative.parts):
+            continue
+        if file.name.startswith(".env"):
+            continue
+
+        try:
+            lines = file.read_text(encoding="utf-8").splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+
+        for line_number, line in enumerate(lines, start=1):
+            if pattern in line:
+                matches.append(f"{relative.as_posix()}:{line_number}: {line.strip()}")
+                if len(matches) >= MAX_GREP_MATCHES:
+                    matches.append(f"[Stopped after {MAX_GREP_MATCHES} matches. Try a more specific search.]")
+                    return "\n".join(matches)
+
+    if not matches:
+        return f"No matches found for '{pattern}'."
+    return "\n".join(matches)
