@@ -1,0 +1,13 @@
+from typing import Literal
+from pydantic import BaseModel, Field
+
+class Finding(BaseModel):
+    """One bug the agent found in the pull request."""
+
+    file: str
+    line: int = Field(ge=1)
+    severity: Literal["high", "medium", "low"]
+    category: Literal[
+        "security", "concurrency", "performance", "error_handling", "correctness"
+    ]
+    message: str
