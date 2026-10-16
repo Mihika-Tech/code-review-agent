@@ -66,3 +66,49 @@ def grep_repo(repo_root: Path, pattern: str) -> str:
     if not matches:
         return f"No matches found for '{pattern}'."
     return "\n".join(matches)
+
+TOOL_DEFINITIONS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": (
+                "Read the full contents of one file in the repository. "
+                "Use this when you know which file you need, for example to see "
+                "how a function used in the diff is defined."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "File path relative to the repository root, e.g. 'src/app/views.py'.",
+                    },
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_repo",
+            "description": (
+                "Search every file in the repository for an exact piece of text "
+                "(case-sensitive). Returns matching lines as 'path:line: text'. "
+                "Use this to find where something is defined or used when you "
+                "don't know which file it is in."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {
+                        "type": "string",
+                        "description": "The exact text to search for, e.g. 'def calculate_discount'.",
+                    },
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+]
