@@ -111,4 +111,52 @@ TOOL_DEFINITIONS = [
             },
         },
     },
+        {
+        "type": "function",
+        "function": {
+            "name": "submit_findings",
+            "description": (
+                "Submit your final list of bugs and end the review. Call this exactly "
+                "once, when you are confident. Only report real bugs (security, "
+                "concurrency, performance, error handling, correctness), never style "
+                "issues. If you found no bugs, submit an empty list."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "findings": {
+                        "type": "array",
+                        "description": "The bugs found. Use an empty list if there are none.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file": {"type": "string"},
+                                "line": {"type": "integer", "minimum": 1},
+                                "severity": {
+                                    "type": "string",
+                                    "enum": ["high", "medium", "low"],
+                                },
+                                "category": {
+                                    "type": "string",
+                                    "enum": [
+                                        "security",
+                                        "concurrency",
+                                        "performance",
+                                        "error_handling",
+                                        "correctness",
+                                    ],
+                                },
+                                "message": {
+                                    "type": "string",
+                                    "description": "What the bug is and why it matters.",
+                                },
+                            },
+                            "required": ["file", "line", "severity", "category", "message"],
+                        },
+                    },
+                },
+                "required": ["findings"],
+            },
+        },
+    },
 ]
