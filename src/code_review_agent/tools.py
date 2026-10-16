@@ -67,6 +67,18 @@ def grep_repo(repo_root: Path, pattern: str) -> str:
         return f"No matches found for '{pattern}'."
     return "\n".join(matches)
 
+def run_tool(repo_root: Path, name: str, arguments: dict) -> str:
+    """Run the tool the LLM asked for and return the result as text.
+
+    submit_findings is NOT handled here: it ends the review,
+    so the agent loop handles it directly.
+    """
+    if name == "read_file":
+        return read_file(repo_root, arguments.get("path", ""))
+    if name == "grep_repo":
+        return grep_repo(repo_root, arguments.get("pattern", ""))
+    return f"Error: unknown tool '{name}'."
+
 TOOL_DEFINITIONS = [
     {
         "type": "function",
