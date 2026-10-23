@@ -11,3 +11,8 @@ class Finding(BaseModel):
         "security", "concurrency", "performance", "error_handling", "correctness"
     ]
     message: str
+
+class Submission(BaseModel):
+    """Everything the agent sends when it calls submit_findings."""
+
+    findings: list[Finding]

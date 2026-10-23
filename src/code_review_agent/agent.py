@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
 from openai import OpenAI
+from pydantic import ValidationError
 
-from code_review_agent.models import Finding
+from code_review_agent.models import Finding, Submission
 from code_review_agent.tools import TOOL_DEFINITIONS, run_tool
 
 MAX_ROUNDS = 8
@@ -33,13 +34,28 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> list[Findi
         messages.append(message.model_dump(exclude_none=True))
 
         for call in message.tool_calls or []:
-            arguments = json.loads(call.function.arguments)
-            print(f"Round {round_number}: {call.function.name} {arguments}")
+            name = call.function.name
 
-            if call.function.name == "submit_findings":
-                return [Finding.model_validate(raw) for raw in arguments["findings"]]
+            try:
+                arguments = json.loads(call.function.arguments)
+            except json.JSONDecodeError:
+                arguments = None
 
-            result = run_tool(repo_root, call.function.name, arguments)
+            print(f"Round {round_number}: {name} {arguments}")
+
+            if arguments is None:
+                result = "Error: your tool arguments were not valid JSON. Try again."
+            elif name == "submit_findings":
+                try:
+                    return Submission.model_validate(arguments).findings
+                except ValidationError as error:
+                    result = (
+                        "Your findings were invalid. Fix these problems and call "
+                        f"submit_findings again:\n{error}"
+                    )
+            else:
+                result = run_tool(repo_root, name, arguments)
+
             messages.append(
                 {"role": "tool", "tool_call_id": call.id, "content": result}
             )
