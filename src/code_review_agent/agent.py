@@ -33,6 +33,17 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> list[Findi
         message = response.choices[0].message
         messages.append(message.model_dump(exclude_none=True))
 
+        if not message.tool_calls:
+            print(f"Round {round_number}: (no tool call) {message.content}")
+            messages.append(
+                {
+                    "role": "user",
+                    "content": "Please continue using the tools. When you are done, "
+                    "call submit_findings with your findings.",
+                }
+            )
+            continue
+
         for call in message.tool_calls or []:
             name = call.function.name
 
