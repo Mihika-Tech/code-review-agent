@@ -3,7 +3,7 @@ from pathlib import Path
 from openai import OpenAI
 from pydantic import ValidationError
 
-from code_review_agent.models import Finding, Submission
+from code_review_agent.models import ReviewResult, Submission
 from code_review_agent.tools import TOOL_DEFINITIONS, run_tool
 
 MAX_ROUNDS = 8
@@ -16,7 +16,7 @@ The diff only shows the changed lines. Use read_file and grep_repo to look at th
 
 When you are confident, call submit_findings exactly once. If there are no real bugs, submit an empty list."""
 
-def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> list[Finding]:
+def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResult:
     """Run the ReAct loop on a diff and return the bugs found."""
 
     messages = [
@@ -58,7 +58,12 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> list[Findi
                 result = "Error: your tool arguments were not valid JSON. Try again."
             elif name == "submit_findings":
                 try:
-                    return Submission.model_validate(arguments).findings
+                    submission = Submission.model_validate(arguments)
+                    return ReviewResult(
+                        findings=submission.findings,
+                        status="completed",
+                        rounds_used=round_number,
+                    )
                 except ValidationError as error:
                     result = (
                         "Your findings were invalid. Fix these problems and call "
@@ -71,4 +76,33 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> list[Findi
                 {"role": "tool", "tool_call_id": call.id, "content": result}
             )
 
-    return []
+        # Out of rounds: ask for a final answer once.
+    print("Out of rounds. Asking for a final answer.")
+    messages.append(
+        {
+            "role": "user",
+            "content": "You have run out of rounds. Call submit_findings now "
+            "with the bugs you have found so far.",
+        }
+    )
+    response = client.chat.completions.create(
+        model=model,
+        messages=messages,
+        tools=TOOL_DEFINITIONS,
+    )
+    message = response.choices[0].message
+
+    for call in message.tool_calls or []:
+        if call.function.name != "submit_findings":
+            continue
+        try:
+            submission = Submission.model_validate_json(call.function.arguments)
+        except ValidationError:
+            break
+        return ReviewResult(
+            findings=submission.findings,
+            status="forced",
+            rounds_used=MAX_ROUNDS + 1,
+        )
+
+    return ReviewResult(findings=[], status="incomplete", rounds_used=MAX_ROUNDS + 1)

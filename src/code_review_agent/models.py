@@ -16,3 +16,10 @@ class Submission(BaseModel):
     """Everything the agent sends when it calls submit_findings."""
 
     findings: list[Finding]
+
+class ReviewResult(BaseModel):
+    """The outcome of one review."""
+
+    findings: list[Finding]
+    status: Literal["completed", "forced", "incomplete"]
+    rounds_used: int
