@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-code-review-agent = "code_review_agent:main"
+code-review-agent = "code_review_agent.cli:main"
 
 [build-system]
 requires = ["hatchling"]

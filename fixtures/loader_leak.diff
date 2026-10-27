@@ -1,0 +1,4 @@
+File: app/loader.py (new file)
+1  def load_config(path):
+2      f = open(path)
+3      return f.read()
