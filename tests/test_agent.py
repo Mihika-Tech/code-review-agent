@@ -1,0 +1,92 @@
+import json
+from types import SimpleNamespace
+
+from openai.types.chat import ChatCompletionMessage
+
+from code_review_agent.agent import review
+
+# ---------- Part 1: helpers that build fake LLM replies ----------
+
+
+def tool_call(name, arguments, call_id="call_1"):
+    """One tool order, in the same shape Gemini sends."""
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
+
+
+def reply(*tool_calls, content=None):
+    """One full LLM reply: optional text plus any tool orders."""
+    return ChatCompletionMessage.model_validate(
+        {"role": "assistant", "content": content, "tool_calls": list(tool_calls) or None}
+    )
+
+
+# ---------- Part 2: the fake client ----------
+
+
+class FakeClient:
+    """Stands in for the real LLM client and returns scripted replies in order."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+        message = self.replies.pop(0)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+# ---------- Part 3: the tests ----------
+
+VALID_FINDING = {
+    "file": "app.py",
+    "line": 1,
+    "severity": "medium",
+    "category": "error_handling",
+    "message": "open() is never closed.",
+}
+
+
+def test_review_runs_a_tool_then_returns_findings(tmp_path):
+    (tmp_path / "app.py").write_text("def load_config(path):\n    return open(path).read()\n")
+    client = FakeClient(
+        [
+            reply(tool_call("grep_repo", {"pattern": "def load_config"})),
+            reply(tool_call("submit_findings", {"findings": [VALID_FINDING]})),
+        ]
+    )
+
+    result = review(client, "fake-model", tmp_path, "some diff")
+
+    assert result.status == "completed"
+    assert result.rounds_used == 2
+    assert len(result.findings) == 1
+
+    # In round 2, the last message sent to the LLM was the grep result.
+    last_message = client.calls[1]["messages"][-1]
+    assert last_message["role"] == "tool"
+    assert "app.py:1" in last_message["content"]
+
+
+def test_review_sends_validation_errors_back(tmp_path):
+    bad_finding = {**VALID_FINDING, "line": 0}
+    client = FakeClient(
+        [
+            reply(tool_call("submit_findings", {"findings": [bad_finding]})),
+            reply(tool_call("submit_findings", {"findings": [VALID_FINDING]})),
+        ]
+    )
+
+    result = review(client, "fake-model", tmp_path, "some diff")
+
+    assert result.status == "completed"
+    assert result.rounds_used == 2
+
+    # In round 2, the LLM was shown pydantic's error about the bad line number.
+    error_message = client.calls[1]["messages"][-1]["content"]
+    assert "findings.0.line" in error_message
