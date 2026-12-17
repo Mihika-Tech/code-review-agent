@@ -1,7 +1,7 @@
 [project]
 name = "code-review-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "An LLM code reviewer that reads beyond the diff before flagging bugs"
 readme = "README.md"
 authors = [
     { name = "Mihika Dakappagari", email = "mihikashrinivas@gmail.com" }
