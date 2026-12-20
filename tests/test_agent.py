@@ -107,3 +107,17 @@ def test_review_nudges_when_no_tool_is_called(tmp_path):
     assert "submit_findings" in reminder["content"]
     assert result.status == "completed"
     assert result.rounds_used == 2
+
+def test_review_forces_final_answer_when_out_of_rounds(tmp_path):
+    (tmp_path / "app.py").write_text("def load_config(path):\n    return open(path).read()\n")
+    client = FakeClient(
+        [reply(tool_call("grep_repo", {"pattern": "x"}))] * 8
+        + [reply(tool_call("submit_findings", {"findings": [VALID_FINDING]}))]
+    )
+
+    result = review(client, "fake-model", tmp_path, "some diff")
+
+    assert result.status == "forced"
+    assert result.rounds_used == 9
+    last_message = client.calls[8]["messages"][-1]
+    assert "run out of rounds" in last_message["content"]
