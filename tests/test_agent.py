@@ -90,3 +90,20 @@ def test_review_sends_validation_errors_back(tmp_path):
     # In round 2, the LLM was shown pydantic's error about the bad line number.
     error_message = client.calls[1]["messages"][-1]["content"]
     assert "findings.0.line" in error_message
+
+def test_review_nudges_when_no_tool_is_called(tmp_path):
+    (tmp_path / "app.py").write_text("def load_config(path):\n    return open(path).read()\n")
+    client = FakeClient(
+        [
+            reply(content="I think there is a bug on line 1."),
+            reply(tool_call("submit_findings", {"findings": [VALID_FINDING]})),
+        ]
+    )
+
+    result = review(client, "fake-model", tmp_path, "some diff")
+
+    reminder = client.calls[1]["messages"][-1]
+    assert reminder["role"] == "user"
+    assert "submit_findings" in reminder["content"]
+    assert result.status == "completed"
+    assert result.rounds_used == 2
