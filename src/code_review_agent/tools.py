@@ -48,6 +48,8 @@ def grep_repo(repo_root: Path, pattern: str) -> str:
         relative = file.relative_to(root)
         if any(part in SKIP_DIRS for part in relative.parts):
             continue
+        if not file.resolve().is_relative_to(root):
+            continue  # symlink pointing outside the repo
         if file.name.startswith(".env"):
             continue
 

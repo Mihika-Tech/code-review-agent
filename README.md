@@ -12,7 +12,7 @@ Most AI review comments are about style, because the model only sees the lines t
 
 ## How it works
 
-The agent runs a **ReAct loop**. In each round the model can call one tool, see the result and decide what to do next:
+The agent runs a **ReAct loop**. In each round the model can call one or more tools, see the result and decide what to do next:
 
 | Tool | What it does |
 |---|---|
@@ -46,7 +46,7 @@ class Finding(BaseModel):
 
 - **Reviews end with a tool call, not free text.** A strict schema means the answer is structured or it's rejected, so there's no fragile parsing of prose.
 - **Errors go back to the model instead of crashing.** Malformed JSON or a finding that fails validation (say, `line: 0`) is returned as the tool result with the exact field errors, and the model fixes it on the next turn. Tool problems such as a missing file come back as text for the same reason.
-- **A hard round limit.** The loop stops after **8 rounds**. If the model still hasn't submitted, it gets one last "submit what you have" request. Every result records its `status` (`completed`, `forced` or `incomplete`) and `rounds_used`, so you can see how often the limit is hit.
+- - **Hard limits on rounds and tokens.** The loop stops after **8 rounds** or once the review has used **100,000 tokens**, whichever comes first. The token budget matters because every round re-sends the growing history, so a few large files can get expensive well before the round limit. Either way, the model gets one last "submit what you have" request. Every result records its `status` (`completed`, `forced` or `incomplete`), `rounds_used` and `tokens_used`.
 - **Sandboxed tools.** Paths are resolved and must stay inside the repo root, which blocks `../` and symlinks that point outside. `.env` files are never read. Files are cut off at 20,000 characters, searches stop at 50 matches, and `.git`, `.venv`, `node_modules` and `__pycache__` are skipped.
 - **One client for any provider.** The agent uses the OpenAI-compatible chat API, so the provider and model are settings in `.env`, not code. It defaults to Gemini's OpenAI-compatible endpoint.
 - **Tests without a real model.** The agent takes the LLM client as a parameter, so tests pass in a fake client that replays scripted responses: fast, free and the same every run.
@@ -61,6 +61,8 @@ cd code-review-agent
 uv sync
 cp .env.example .env      # then put your API key in .env
 ```
+
+> **Windows:** use `Copy-Item .env.example .env` in PowerShell. If Smart App Control blocks uv's Python or launcher (os error 4551), install Python from python.org, rebuild with `uv venv --python 3.11 --python-preference only-system`, and run with `uv run python -m code_review_agent ...` and `uv run python -m pytest`.
 
 `.env`:
 ```
@@ -78,21 +80,23 @@ uv run code-review-agent fixtures/loader_leak.diff --repo fixtures/sample_repo
 The agent prints each round's tool call, then the result as JSON:
 
 ```
-Round 1: read_file {"path": "app/loader.py"}
-Round 2: submit_findings {...}
+Round 1: grep_repo {'pattern': 'load_config'}
+Round 2: read_file {'path': 'app/main.py'}
+Round 3: grep_repo {'pattern': 'def '}
+Round 4: submit_findings {...}
 {
   "findings": [ ... ],
   "status": "completed",
-  "rounds_used": 2
+  "rounds_used": 4,
+  "tokens_used": 4666
 }
-```
 
 (The exact rounds and wording depend on the model.)
 
 Review your own change:
 
 ```bash
-git diff > my_change.diff
+git diff --output=my_change.diff
 uv run code-review-agent my_change.diff --repo .
 ```
 
@@ -102,7 +106,7 @@ uv run code-review-agent my_change.diff --repo .
 uv run pytest
 ```
 
-7 tests: 5 for the tools (reading files, blocking paths outside the repo, blocking `.env`, searching, skipping `.env` in search) and 2 for the agent loop (a tool call followed by findings, and validation errors sent back to the model).
+10 tests: 5 for the tools (reading files, blocking paths outside the repo, blocking `.env`, searching, skipping `.env` in search) and 5 for the agent loop, one per way a review can end: findings after a tool call, validation errors sent back and fixed, a nudge when the model replies without a tool, a forced answer after the round limit, and a forced answer when the token budget runs out. They run in about a second and never call a real model.
 
 ## Project layout
 
@@ -121,6 +125,5 @@ fixtures/     an example diff and the small repo it belongs to
 ## Limitations and next steps
 
 - `grep_repo` matches exact text only (no regex).
-- No token or cost tracking yet.
 - Not measured yet. Next is a labelled set of real diffs with known bugs, scored by precision and recall per category.
 - Then a GitHub App that runs on each pull request and posts the findings as inline comments.
