@@ -7,4 +7,5 @@ def make_client(settings: Settings) -> OpenAI:
     return OpenAI(
         api_key=settings.llm_api_key.get_secret_value(),
         base_url=settings.llm_base_url,
+        max_retries=5,
     )

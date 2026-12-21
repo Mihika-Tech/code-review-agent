@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+
 from openai import OpenAI
 from pydantic import ValidationError
 
@@ -7,29 +8,46 @@ from code_review_agent.models import ReviewResult, Submission
 from code_review_agent.tools import TOOL_DEFINITIONS, run_tool
 
 MAX_ROUNDS = 8
+MAX_TOTAL_TOKENS = 100_000
 
-SYSTEM_PROMPT = """You are a senior software engineer reviewing a pull request. 
+SYSTEM_PROMPT = """You are a senior software engineer reviewing a pull request.
 
-Find real bugs: security issues, race conditions, slow database queries, missing error handling, and logic errors. Do not report style issues.
+Find real bugs: security issues, race conditions, slow database queries,
+missing error handling, and logic errors. Do not report style issues.
 
-The diff only shows the changed lines. Use read_file and grep_repo to look at the surrounding code before deciding something is a bug.
+The diff only shows the changed lines. Use read_file and grep_repo to look
+at the surrounding code before deciding something is a bug.
 
-When you are confident, call submit_findings exactly once. If there are no real bugs, submit an empty list."""
+When you are confident, call submit_findings exactly once. If there are no
+real bugs, submit an empty list."""
+
+
+def count_tokens(response) -> int:
+    """Total tokens one LLM call used, or 0 if the provider didn't report it."""
+    usage = getattr(response, "usage", None)
+    return usage.total_tokens if usage else 0
+
 
 def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResult:
-    """Run the ReAct loop on a diff and return the bugs found."""
-
+    """Run the ReAct loop on a diff and return the result."""
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": f"Review this diff:\n\n{diff}"},
     ]
+    rounds_used = 0
+    tokens_used = 0
 
     for round_number in range(1, MAX_ROUNDS + 1):
+        if tokens_used >= MAX_TOTAL_TOKENS:
+            break
+
         response = client.chat.completions.create(
             model=model,
             messages=messages,
             tools=TOOL_DEFINITIONS,
         )
+        rounds_used = round_number
+        tokens_used += count_tokens(response)
         message = response.choices[0].message
         messages.append(message.model_dump(exclude_none=True))
 
@@ -44,7 +62,7 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResu
             )
             continue
 
-        for call in message.tool_calls or []:
+        for call in message.tool_calls:
             name = call.function.name
 
             try:
@@ -62,7 +80,8 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResu
                     return ReviewResult(
                         findings=submission.findings,
                         status="completed",
-                        rounds_used=round_number,
+                        rounds_used=rounds_used,
+                        tokens_used=tokens_used,
                     )
                 except ValidationError as error:
                     result = (
@@ -76,12 +95,13 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResu
                 {"role": "tool", "tool_call_id": call.id, "content": result}
             )
 
-        # Out of rounds: ask for a final answer once.
-    print("Out of rounds. Asking for a final answer.")
+    # Out of rounds or out of token budget: ask for a final answer once.
+    reason = "token budget" if tokens_used >= MAX_TOTAL_TOKENS else "rounds"
+    print(f"Out of {reason}. Asking for a final answer.")
     messages.append(
         {
             "role": "user",
-            "content": "You have run out of rounds. Call submit_findings now "
+            "content": f"You have run out of {reason}. Call submit_findings now "
             "with the bugs you have found so far.",
         }
     )
@@ -90,6 +110,8 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResu
         messages=messages,
         tools=TOOL_DEFINITIONS,
     )
+    rounds_used += 1
+    tokens_used += count_tokens(response)
     message = response.choices[0].message
 
     for call in message.tool_calls or []:
@@ -102,7 +124,10 @@ def review(client: OpenAI, model: str, repo_root: Path, diff: str) -> ReviewResu
         return ReviewResult(
             findings=submission.findings,
             status="forced",
-            rounds_used=MAX_ROUNDS + 1,
+            rounds_used=rounds_used,
+            tokens_used=tokens_used,
         )
 
-    return ReviewResult(findings=[], status="incomplete", rounds_used=MAX_ROUNDS + 1)
+    return ReviewResult(
+        findings=[], status="incomplete", rounds_used=rounds_used, tokens_used=tokens_used
+    )

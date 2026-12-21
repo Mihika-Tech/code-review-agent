@@ -23,3 +23,4 @@ class ReviewResult(BaseModel):
     findings: list[Finding]
     status: Literal["completed", "forced", "incomplete"]
     rounds_used: int
+    tokens_used: int = 0

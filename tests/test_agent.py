@@ -30,15 +30,19 @@ def reply(*tool_calls, content=None):
 class FakeClient:
     """Stands in for the real LLM client and returns scripted replies in order."""
 
-    def __init__(self, replies):
+    def __init__(self, replies, tokens_per_call=0):
         self.replies = list(replies)
+        self.tokens_per_call = tokens_per_call
         self.calls = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
         self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
         message = self.replies.pop(0)
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message)],
+            usage=SimpleNamespace(total_tokens=self.tokens_per_call),
+        )
 
 
 # ---------- Part 3: the tests ----------
@@ -121,3 +125,22 @@ def test_review_forces_final_answer_when_out_of_rounds(tmp_path):
     assert result.rounds_used == 9
     last_message = client.calls[8]["messages"][-1]
     assert "run out of rounds" in last_message["content"]
+
+def test_review_stops_when_token_budget_runs_out(tmp_path):
+    client = FakeClient(
+        [
+            reply(tool_call("grep_repo", {"pattern": "first"})),
+            reply(tool_call("grep_repo", {"pattern": "second"})),
+            reply(tool_call("submit_findings", {"findings": [VALID_FINDING]})),
+        ],
+        tokens_per_call=60_000,
+    )
+
+    result = review(client, "fake-model", tmp_path, "some diff")
+
+    assert result.status == "forced"
+    assert result.rounds_used == 3
+    assert result.tokens_used == 180_000
+    final_call = client.calls[2]
+    last_message = final_call["messages"][-1]
+    assert "token budget" in last_message["content"]
